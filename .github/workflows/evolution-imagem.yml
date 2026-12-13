@@ -79,6 +79,8 @@ jobs:
             grep -c "typeof uploadData.waveform" node_modules/baileys/lib/Utils/messages.js
             node --check node_modules/baileys/lib/Socket/messages-recv.js'
           test "$(docker run --rm --entrypoint sh "$IMG" -c 'grep -c handleStatus node_modules/baileys/lib/Socket/messages-recv.js')" -ge 3
+          # canais8: rota de consulta do cargo no canal compilada na Evolution.
+          docker run --rm --entrypoint sh "$IMG" -c 'grep -rlq fetchChannelRole dist && echo "fetchChannelRole ok"'
 
       - name: Digest para fixar no docker-compose
         run: echo "${IMAGE}:${EVO_TAG}-${SUFIXO}@${{ steps.build.outputs.digest }}"
