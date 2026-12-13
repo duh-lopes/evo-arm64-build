@@ -1,8 +1,8 @@
 diff --git a/src/api/controllers/chat.controller.ts b/src/api/controllers/chat.controller.ts
-index 50f0e36..d4dcf39 100644
+index 50f0e36..3937d15 100644
 --- a/src/api/controllers/chat.controller.ts
 +++ b/src/api/controllers/chat.controller.ts
-@@ -128,6 +128,10 @@ export class ChatController {
+@@ -128,6 +128,14 @@ export class ChatController {
      return await this.waMonitor.waInstances[instanceName].baileysDecryptPollVote(pollCreationMessageKey);
    }
  
@@ -10,14 +10,18 @@ index 50f0e36..d4dcf39 100644
 +    return await this.waMonitor.waInstances[instanceName].fetchChannelByInvite(data.invite);
 +  }
 +
++  public async fetchChannelRole({ instanceName }: InstanceDto, data: { jid: string }) {
++    return await this.waMonitor.waInstances[instanceName].fetchChannelRole(data.jid);
++  }
++
    public async fetchChannels({ instanceName }: InstanceDto, query: Query<Contact>) {
      return await this.waMonitor.waInstances[instanceName].fetchChannels(query);
    }
 diff --git a/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts b/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
-index 26c4df6..52d7804 100644
+index 26c4df6..be348d3 100644
 --- a/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
 +++ b/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
-@@ -5980,6 +5980,35 @@ export class BaileysStartupService extends ChannelStartupService {
+@@ -5980,6 +5980,63 @@ export class BaileysStartupService extends ChannelStartupService {
      }
    }
  
@@ -47,17 +51,45 @@ index 26c4df6..52d7804 100644
 +      name: meta.name ?? thread.name?.text ?? null,
 +      description: meta.description ?? thread.description?.text ?? null,
 +      subscribers: Number(meta.subscribers ?? thread.subscribers_count ?? 0) || null,
++      // Cargo do número conectado no canal (OWNER, ADMIN, SUBSCRIBER ou GUEST). Só dono ou admin consegue postar:
++      // para os outros o WhatsApp devolve id e descarta o post sem avisar.
++      role: this.channelRole(meta),
 +    };
++  }
++
++  private channelRole(meta: any): string | null {
++    const role = meta?.viewer_metadata?.role;
++    return typeof role === 'string' && /^[A-Z_]{1,20}$/.test(role) ? role : null;
++  }
++
++  // Consulta o cargo do número conectado num canal pelo JID @newsletter (só leitura).
++  public async fetchChannelRole(jid: string) {
++    const id = String(jid ?? '').trim().toLowerCase();
++    if (!/^[0-9]{10,30}@newsletter$/.test(id)) {
++      throw new BadRequestException('Invalid channel jid');
++    }
++    let meta: any;
++    try {
++      meta = await this.client.newsletterMetadata('jid', id);
++    } catch (error) {
++      this.logger.error(`fetchChannelRole failed: ${error?.message ?? error}`);
++      throw new BadRequestException('Channel lookup failed');
++    }
++    if (!meta?.id || String(meta.id) !== id) {
++      throw new NotFoundException('Channel not found');
++    }
++    const thread = meta.thread_metadata ?? {};
++    return { id: meta.id, name: meta.name ?? thread.name?.text ?? null, role: this.channelRole(meta) };
 +  }
 +
    public async fetchChannels(query: Query<Contact>) {
      const page = Number((query as any)?.page ?? 1);
      const limit = Number((query as any)?.limit ?? (query as any)?.rows ?? 50);
 diff --git a/src/api/routes/chat.router.ts b/src/api/routes/chat.router.ts
-index aafa0d3..c294fb5 100644
+index aafa0d3..ba2f98b 100644
 --- a/src/api/routes/chat.router.ts
 +++ b/src/api/routes/chat.router.ts
-@@ -306,6 +306,20 @@ export class ChatRouter extends RouterBroker {
+@@ -306,6 +306,34 @@ export class ChatRouter extends RouterBroker {
  
          return res.status(HttpStatus.OK).json(response);
        })
@@ -71,6 +103,20 @@ index aafa0d3..c294fb5 100644
 +          },
 +          ClassRef: Object,
 +          execute: (instance, data) => chatController.fetchChannelByInvite(instance, data),
++        });
++
++        return res.status(HttpStatus.OK).json(response);
++      })
++      .post(this.routerPath('fetchChannelRole'), ...guards, async (req, res) => {
++        const response = await this.dataValidate<{ jid: string }>({
++          request: req,
++          schema: {
++            type: 'object',
++            properties: { jid: { type: 'string', minLength: 20, maxLength: 60 } },
++            required: ['jid'],
++          },
++          ClassRef: Object,
++          execute: (instance, data) => chatController.fetchChannelRole(instance, data),
 +        });
 +
 +        return res.status(HttpStatus.OK).json(response);

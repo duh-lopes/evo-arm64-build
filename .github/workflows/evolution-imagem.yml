@@ -19,7 +19,9 @@ env:
   # canais6 = canais5 + log sem dados de mensagens, patch logs-sem-dados (12/11/2026)
   # canais7 = canais6 + resposta ao aviso <status> do WhatsApp no Baileys, patch status-ack-baileys (12/12/2026).
   #   Mesmo patch da Evolution 2.3.8 (23/11/2026): sem ele a conexão cai a cada ~50 min (stream errored, ack class="status").
-  SUFIXO: canais7
+  # canais8 = canais7 + cargo do número no canal (role em fetchChannelByInvite e rota nova fetchChannelRole), patch
+  #   canal-por-convite (12/12/2026): o site só posta no canal se o número for dono ou administrador.
+  SUFIXO: canais8
 
 jobs:
   build:
