@@ -17,7 +17,9 @@ env:
   # canais4 = canais3 + previa de link sem alta qualidade, patch previa-link (12/11/2026)
   # canais5 = canais4 + sem a previa propria da Evolution (externalAdReply), patch previa-link (12/11/2026)
   # canais6 = canais5 + log sem dados de mensagens, patch logs-sem-dados (12/11/2026)
-  SUFIXO: canais6
+  # canais7 = canais6 + resposta ao aviso <status> do WhatsApp no Baileys, patch status-ack-baileys (12/12/2026).
+  #   Mesmo patch da Evolution 2.3.8 (23/11/2026): sem ele a conexão cai a cada ~50 min (stream errored, ack class="status").
+  SUFIXO: canais7
 
 jobs:
   build:
@@ -38,6 +40,13 @@ jobs:
             git -C evo apply --check "../$p"
             git -C evo apply "../$p"
           done
+          # Patch do Baileys (node_modules), aplicado pelo patch-package do Dockerfile ("RUN npx patch-package").
+          # A 2.4.0-rc2 traz baileys+7.0.0-rc.6.patch com o Baileys rc.9 instalado; juntamos os dois num só arquivo rc.9.
+          test -f evo/patches/baileys+7.0.0-rc.6.patch
+          grep -q '"baileys": "7.0.0-rc.9"' evo/package.json
+          cat evo/patches/baileys+7.0.0-rc.6.patch status-ack-baileys.patch > evo/patches/baileys+7.0.0-rc.9.patch
+          rm evo/patches/baileys+7.0.0-rc.6.patch
+          ls evo/patches
 
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -57,6 +66,17 @@ jobs:
           platforms: linux/arm64
           push: true
           tags: ${{ env.IMAGE }}:${{ env.EVO_TAG }}-${{ env.SUFIXO }}
+
+      - name: Conferir os patches do Baileys dentro da imagem
+        run: |
+          set -e
+          IMG="${IMAGE}@${{ steps.build.outputs.digest }}"
+          docker pull -q "$IMG"
+          docker run --rm --entrypoint sh "$IMG" -c '
+            grep -c "handleStatus" node_modules/baileys/lib/Socket/messages-recv.js
+            grep -c "typeof uploadData.waveform" node_modules/baileys/lib/Utils/messages.js
+            node --check node_modules/baileys/lib/Socket/messages-recv.js'
+          test "$(docker run --rm --entrypoint sh "$IMG" -c 'grep -c handleStatus node_modules/baileys/lib/Socket/messages-recv.js')" -ge 3
 
       - name: Digest para fixar no docker-compose
         run: echo "${IMAGE}:${EVO_TAG}-${SUFIXO}@${{ steps.build.outputs.digest }}"
